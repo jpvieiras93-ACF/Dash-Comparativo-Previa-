@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard Executivo - Comparativo de Performance</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}
+body{background:#F4F6F9;color:#1F2937}
+.header{background:#08254D;color:#fff;padding:25px 40px;display:flex;justify-content:space-between;align-items:center}
+.filter-container{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.filter-label{font-size:14px;font-weight:600}
+.checkbox-dropdown{position:relative;background:#fff;border-radius:8px;padding:8px 16px;cursor:pointer;min-width:200px;user-select:none;box-shadow:0 2px 5px rgba(0,0,0,0.1)}
+.dropdown-text{color:#08254D;font-size:14px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.dropdown-text::after{content:'▼';font-size:10px;margin-left:10px}
+.dropdown-content{display:none;position:absolute;top:100%;right:0;background:#fff;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,0.15);padding:10px;z-index:10;min-width:200px;max-height:250px;overflow-y:auto;margin-top:5px}
+.dropdown-content.show{display:block}
+.dropdown-item{display:flex;align-items:center;gap:10px;padding:6px 8px;color:#1F2937;font-size:14px;cursor:pointer}
+.dropdown-item:hover{background:#F3F4F6;border-radius:4px}
+.dropdown-item input{cursor:pointer}
+.container{padding:25px}
+.kpi-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:20px;margin-bottom:25px}
+.card,.chart-card{background:#fff;border-radius:14px;padding:22px;box-shadow:0 3px 12px rgba(0,0,0,.08)}
+.card-title{color:#6B7280;font-size:14px}
+.card-value{font-size:28px;font-weight:700;color:#08254D;margin-top:8px}
+.card-sub{margin-top:8px;color:#16A34A;font-size:13px}
+.charts-container{display:flex;gap:25px;margin-bottom:25px}
+.chart-card{flex:1;margin-bottom:0;display:flex;flex-direction:column;justify-content:between}
+.executive-note{margin-top:auto;padding:15px;background:#EEF5FF;border-left:5px solid #2563EB;border-radius:8px}
+.footer{text-align:center;padding:20px;color:#6B7280}
+canvas{height:420px!important;max-height:420px}
+@media(max-width:1024px){.charts-container{flex-direction:column}.kpi-grid{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+
+<div class="header">
+<div>
+<h1>Dashboard Executivo</h1>
+<p>Performance de Carteira por Conta Fecha</p>
+</div>
+<div class="filter-container">
+<span class="filter-label">Selecionar Meses:</span>
+<div class="checkbox-dropdown" id="dropdownFiltro">
+<div class="dropdown-text" id="dropdownSelectedText">Todos os Meses</div>
+<div class="dropdown-content" id="dropdownOptions">
+<div class="dropdown-item"><input type="checkbox" id="check-all" checked> <label for="check-all" style="font-weight:bold; cursor:pointer;">Selecionar Todos</label></div>
+<hr style="margin:5px 0; border:0; border-top:1px solid #E5E7EB;">
+</div>
+</div>
+</div>
+</div>
+
+<div class="container">
+
+<div class="kpi-grid">
+<div class="card"><div class="card-title">Maior Carteira</div><div class="card-value">1.916</div><div class="card-sub">Mai/26</div></div>
+<div class="card"><div class="card-title">Maior Risco</div><div class="card-value">R$ 81,3M</div><div class="card-sub">Mai/26</div></div>
+<div class="card"><div class="card-title">Melhor Performance</div><div class="card-value">2,86%</div><div class="card-sub">Jun/26</div></div>
+<div class="card"><div class="card-title">Performance Média</div><div class="card-value" id="kpi-perf-media">2,19%</div><div class="card-sub" id="kpi-sub-perf">Período Selecionado</div></div>
+<div class="card"><div class="card-title">Gap Médio p/ COB</div><div class="card-value" id="kpi-gap-medio">R$ 0,74M</div><div class="card-sub" id="kpi-sub-gap">Média Selecionada</div></div>
+</div>
+
+<div class="charts-container">
+<div class="chart-card">
+<canvas id="chart"></canvas>
+<div class="executive-note"><strong>Resumo Executivo:</strong> A base de Jun/26 apresentou a melhor performance do período (2,86%).</div>
+</div>
+
+<div class="chart-card">
+<canvas id="comparativoPerformance"></canvas>
+<div class="executive-note" id="legendaComparativo"><strong>Comparativo:</strong> Barras representam o valor adicional necessário para a ACF atingir o percentual de recuperação da COB Digital. Linha Vermelha indica a distância em pontos percentuais (pp).</div>
+</div>
+</div>
+
+</div>
+
+<div class="footer">Dashboard Executivo | Diretoria Comercial</div>
+
+<script>
+Chart.register(ChartDataLabels);
+
+const labelsGlobais=['Out/25','Nov/25','Dez/25','Jan/26','Fev/26','Mar/26','Abr/26','Mai/26','Jun/26'];
+const riscoGlobal=[38939676,61718725,60864015,57502949,76175568,75031492,71354353,81292598,71345100];
+const performanceGlobal=[1.70,2.58,2.56,1.76,1.75,2.52,2.09,1.89,2.86];
+const performanceCobGlobal=[3.48,3.42,3.64,3.28,2.48,2.92,2.87,2.62,2.98];
+
+const riscoJunho = 71345100;
+const performadoValorJunho = 2041843;
+const performadoQtdJunho = 34;
+const pctCobJunho = 2.98;
+
+const metaValorCobJunho = (pctCobJunho / 100) * riscoJunho;
+const gapJunhoReal = metaValorCobJunho - performadoValorJunho; 
+const ticketMedioJunho = performadoValorJunho / performadoQtdJunho;
+const qtdPagamentosNecessarios = Math.ceil(gapJunhoReal / ticketMedioJunho);
+
+document.getElementById('legendaComparativo').innerHTML = `<strong>Comparativo:</strong> Barras representam o valor adicional necessário para a ACF atingir o percentual da COB Digital. Em <strong>Jun/26</strong>, o gap para atingir a meta é de <strong>R$ ${gapJunhoReal.toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</strong> (R$ ${(gapJunhoReal/1000000).toFixed(2)}M), sendo necessários apenas <strong>${qtdPagamentosNecessarios} pagamentos</strong> adicionais calculados sobre o ticket médio real da carteira (R$ ${ticketMedioJunho.toLocaleString('pt-BR', {maximumFractionDigits: 0})}).`;
+
+const diferencaRiscoGlobal=riscoGlobal.map((r,i)=>((performanceCobGlobal[i]-performanceGlobal[i])/100)*r);
+const diferencaPpGlobal=performanceCobGlobal.map((v,i)=> parseFloat((v - performanceGlobal[i]).toFixed(2)));
+
+let chart1, chart2;
+
+const dropdownOptions = document.getElementById('dropdownOptions');
+labelsGlobais.forEach((label, index) => {
+    const item = document.createElement('div');
+    item.className = 'dropdown-item';
+    item.innerHTML = `<input type="checkbox" class="month-check" id="check-${index}" value="${label}" checked> <label for="check-${index}" style="cursor:pointer; width:100%">${label}</label>`;
+    dropdownOptions.appendChild(item);
+});
+
+const dropdown = document.getElementById('dropdownFiltro');
+const dropdownContent = document.getElementById('dropdownOptions');
+dropdown.addEventListener('click', (e) => {
+    if (e.target.closest('#dropdownOptions') && !e.target.classList.contains('month-check') && e.target.id !== 'check-all') return;
+    dropdownContent.classList.toggle('show');
+});
+document.addEventListener('click', (e) => {
+    if (!dropdown.contains(e.target)) dropdownContent.classList.remove('show');
+});
+
+const checkAll = document.getElementById('check-all');
+const itemChecks = document.querySelectorAll('.month-check');
+
+checkAll.addEventListener('change', () => {
+    itemChecks.forEach(c => c.checked = checkAll.checked);
+    filtrarDados();
+});
+
+itemChecks.forEach(check => {
+    check.addEventListener('change', () => {
+        const checkedCount = document.querySelectorAll('.month-check:checked').length;
+        checkAll.checked = checkedCount === itemChecks.length;
+        if(checkedCount === 0) check.checked = true;
+        filtrarDados();
+    });
+});
+
+function inicializarGraficos(labels, risco, performance, performanceCob, diferencaRisco, diferencaPp) {
+    if(chart1) chart1.destroy();
+    if(chart2) chart2.destroy();
+
+    chart1 = new Chart(document.getElementById('chart'),{
+    data:{
+    labels,
+    datasets:[
+    {
+    type:'bar',
+    label:'Risco Contrato (R$)',
+    data:risco,
+    backgroundColor:'#08254D',
+    borderRadius:6,
+    yAxisID:'y',
+    order:2,
+    datalabels:{
+    display:true,
+    color:'#fff',
+    anchor:'center',
+    align:'center',
+    font:{weight:'bold', size: 11},
+    formatter:v=>'R$ '+(v/1000000).toFixed(1)+'M'
+    }
+    },
+    {
+    type:'line',
+    label:'Performance (%)',
+    data:performance,
+    borderColor:'#F97316',
+    backgroundColor:'#F97316',
+    borderWidth:4,
+    pointRadius:5,
+    tension:.35,
+    yAxisID:'y1',
+    order:1,
+    datalabels:{
+    display:true,
+    backgroundColor:'#F97316',
+    color:'#fff',
+    borderRadius:4,
+    padding:4,
+    font:{weight:'bold'},
+    align:'top',
+    formatter:v=>v.toFixed(2)+'%'
+    }
+    }
+    ]},
+    options:{
+    responsive:true,
+    maintainAspectRatio:false,
+    plugins:{title:{display:true,text:'Comparativo de Performance - (11 DU)'}},
+    scales:{
+    y:{ticks:{callback:v=>'R$ '+(v/1000000).toFixed(0)+'M'}},
+    y1:{position:'right',min:0,max:3.5,grid:{drawOnChartArea:false},ticks:{callback:v=>v+'%'}}
+    }
+    }
+    });
+
+    chart2 = new Chart(document.getElementById('comparativoPerformance'),{
+    data:{
+    labels,
+    datasets:[
+    {
+    type:'line',
+    label:'ACF (%)',
+    data:performance,
+    borderColor:'#08254D',
+    backgroundColor:'#08254D',
+    borderWidth:4,
+    yAxisID:'y',
+    order:3,
+    datalabels:{
+    display:true,
+    backgroundColor:'#08254D',
+    color:'#fff',
+    borderRadius:4,
+    padding:4,
+    anchor:'end',
+    align:'top',
+    offset: 4,
+    formatter:v=>v.toFixed(2)+'%'
+    }
+    },
+    {
+    type:'line',
+    label:'COB Digital (%)',
+    data:performanceCob,
+    borderColor:'#16A34A',
+    backgroundColor:'#16A34A',
+    borderWidth:4,
+    yAxisID:'y',
+    order:2,
+    datalabels:{
+    display:true,
+    backgroundColor:'#16A34A',
+    color:'#fff',
+    borderRadius:4,
+    padding:4,
+    anchor:'end',
+    align:'top',
+    offset: 4,
+    formatter:v=>v.toFixed(2)+'%'
+    }
+    },
+    {
+    type:'line',
+    label:'Diferença (pp)',
+    data:diferencaPp,
+    borderColor:'#DC2626',
+    backgroundColor:'#DC2626',
+    borderWidth:3,
+    pointRadius:4,
+    tension:.1,
+    yAxisID:'y',
+    order:1,
+    datalabels:{
+    display:true,
+    backgroundColor:'#DC2626',
+    color:'#fff',
+    borderRadius:4,
+    padding:4,
+    font:{weight:'bold', size:10},
+    anchor:'start',
+    align:'bottom',
+    offset: 6,
+    formatter:v=>v.toFixed(2)+' pp'
+    }
+    },
+    {
+    type:'bar',
+    label:'Gap Necessário (R$)',
+    data:diferencaRisco,
+    backgroundColor:'rgba(249,115,22,0.6)',
+    borderRadius:6,
+    yAxisID:'y1',
+    order:4,
+    datalabels:{
+    display:true,
+    color:'#1F2937',
+    anchor:'start',
+    align:'top',
+    font:{size: 10, weight: 'bold'},
+    formatter:v=>'R$ '+(v/1000).toLocaleString('pt-BR', {maximumFractionDigits:0})+'k'
+    }
+    }
+    ]},
+    options:{
+    responsive:true,
+    maintainAspectRatio:false,
+    plugins:{title:{display:true,text:'Comparativo de Performance - ACF x COB Digital'}},
+    scales:{
+    y:{min:0,max:4.8,ticks:{callback:v=>v+'%'}},
+    y1:{position:'right',grid:{drawOnChartArea:false},ticks:{callback:v=>'R$ '+(v/1000).toFixed(0)+'k'}}
+    }
+    }
+    });
+}
+
+function filtrarDados() {
+    const checkedBoxes = document.querySelectorAll('.month-check:checked');
+    const textLabel = document.getElementById('dropdownSelectedText');
+    
+    if (checkedBoxes.length === labelsGlobais.length) {
+        textLabel.innerText = "Todos os Meses";
+    } else if (checkedBoxes.length === 1) {
+        textLabel.innerText = checkedBoxes[0].value;
+    } else {
+        textLabel.innerText = `${checkedBoxes.length} meses sel.`;
+    }
+
+    const labelsFiltrados = [];
+    const riscoFiltrado = [];
+    const performanceFiltrada = [];
+    const performanceCobFiltrada = [];
+    const diferencaRiscoFiltrados = [];
+    const diferencaPpFiltrados = [];
+
+    labelsGlobais.forEach((label, i) => {
+        let estaMarcado = false;
+        checkedBoxes.forEach(box => {
+            if(box.value === label) estaMarcado = true;
+        });
+
+        if (estaMarcado) {
+            labelsFiltrados.push(labelsGlobais[i]);
+            riscoFiltrado.push(riscoGlobal[i]);
+            performanceFiltrada.push(performanceGlobal[i]);
+            performanceCobFiltrada.push(performanceCobGlobal[i]);
+            diferencaRiscoFiltrados.push(diferencaRiscoGlobal[i]);
+            diferencaPpFiltrados.push(diferencaPpGlobal[i]);
+        }
+    });
+
+    inicializarGraficos(labelsFiltrados, riscoFiltrado, performanceFiltrada, performanceCobFiltrada, diferencaRiscoFiltrados, diferencaPpFiltrados);
+
+    const somaPerf = performanceFiltrada.reduce((a,b)=>a+b,0);
+    const mediaPerf = performanceFiltrada.length > 0 ? (somaPerf / performanceFiltrada.length).toFixed(2) + '%' : '0.00%';
+    
+    const somaGap = diferencaRiscoFiltrados.reduce((a,b)=>a+b,0);
+    const mediaGap = diferencaRiscoFiltrados.length > 0 ? 'R$ ' + ((somaGap / diferencaRiscoFiltrados.length) / 1000000).toFixed(2) + 'M' : 'R$ 0,00M';
+
+    document.getElementById('kpi-perf-media').innerText = mediaPerf;
+    document.getElementById('kpi-gap-medio').innerText = mediaGap;
+}
+
+inicializarGraficos(labelsGlobais, riscoGlobal, performanceGlobal, performanceCobGlobal, diferencaRiscoGlobal, diferencaPpGlobal);
+</script>
+</body>
+</html>
